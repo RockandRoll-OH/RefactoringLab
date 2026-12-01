@@ -19,10 +19,10 @@ using namespace std;
 // ----------------------------------------------------------------------
 struct Item {
     string name;
-    string cat;      // "BOOK", "FOOD", "ELEC", "CLOTH"
+    string product;      // "BOOK", "FOOD", "ELEC", "CLOTH"
     double price;    // price of ONE unit
-    int qty;
-    double w;        // weight in kg of ONE unit
+    int quanity;
+    double weight;        // weight in kg of ONE unit
 };
  
 class Order {
@@ -42,13 +42,13 @@ public:
         couponType = coupon;
     }
  
-    void addItem(string n, string cat, double p, int q, double w) {
+    void addItem(string name, string product, double price, int quanity, double weight) {
         Item it;
-        it.name = n;
-        it.cat = cat;
-        it.price = p;
-        it.qty = q;
-        it.w = w;
+        it.name = name;
+        it.product = product;
+        it.price = price;
+        it.quanity = quanity;
+        it.weight = weight;
         items.push_back(it);
     }
 };
@@ -59,103 +59,103 @@ public:
 class OrderProcessor {
 public:
     double lineTotal(const Item& it) {
-        return it.price * it.qty;
+        return it.price * it.quanity;
     }
  
     double lineWeight(const Item& it) {
-        return it.w * it.qty;
+        return it.weight * it.quanity;
     }
  
     // Shipping cost of an order.
     double calcShip(string country, double weight, bool express,
                     string coupon, int ctype, double amount) {
-        double s;
+        double shipCost;
         if (coupon == "FREESHIP" || ctype == 2 || (!express && amount >= 100)) {
-            s = 0;
+            shipCost = 0;
         } else {
-            if (country == "US") s = 5.0;
-            else if (country == "CA") s = 8.0;
-            else if (country == "UK") s = 12.0;
-            else s = 20.0;
-            if (weight > 5) s = s + (weight - 5) * 1.5;
-            if (express) s = s * 1.8;
+            if (country == "US") shipCost = 5.0;
+            else if (country == "CA") shipCost = 8.0;
+            else if (country == "UK") shipCost = 12.0;
+            else shipCost = 20.0;
+            if (weight > 5) shipCost = shipCost + (weight - 5) * 1.5;
+            if (express) shipCost = shipCost * 1.8;
         }
-        return s;
+        return shipCost;
     }
  
     // Processes an order: computes all amounts, prints the invoice and
     // returns the grand total.
-    double processOrder(Order& o) {
-        double t = 0;
-        double w = 0;
-        for (size_t i = 0; i < o.items.size(); i++) {
-            t = t + lineTotal(o.items[i]);
-            w = w + lineWeight(o.items[i]);
+    double processOrder(Order& newOrder) {
+        double total = 0;
+        double weight = 0;
+        for (size_t i = 0; i < newOrder.items.size(); i++) {
+            total = total + lineTotal(newOrder.items[i]);
+            weight = weight + lineWeight(newOrder.items[i]);
         }
  
         // customer discount
-        double d = 0;
-        if (o.customerType == 0) {
-            d = 0;
-        } else if (o.customerType == 1) {
-            d = t * 0.05;
-            if (t > 200) d = d + t * 0.02;
-        } else if (o.customerType == 2) {
-            d = t * 0.10;
-            if (t > 200) d = d + t * 0.05;
+        double discount = 0;
+        if (newOrder.customerType == 0) {
+            discount = 0;
+        } else if (newOrder.customerType == 1) {
+            discount = total * 0.05;
+            if (total > 200) discount = discount + total * 0.02;
+        } else if (newOrder.customerType == 2) {
+            discount = total * 0.10;
+            if (total > 200) discount = discount + total * 0.05;
         }
  
         // coupon discount
         double customer = 0;
-        if (o.couponType == "SAVE10" && t >= 50) {
+        if (newOrder.couponType == "SAVE10" && total >= 50) {
             customer = 10;
-        } else if (o.couponType == "SAVE20" && t >= 150) {
+        } else if (newOrder.couponType == "SAVE20" && total >= 150) {
             customer = 20;
         }
  
         // taxes (the discounts are shared among the lines proportionally)
         double tax = 0;
-        for (size_t i = 0; i < o.items.size(); i++) {
-            double r;
-            if (o.countryName == "US") r = 0.07;
-            else if (o.countryName == "CA") r = 0.12;
-            else if (o.countryName == "UK") r = 0.20;
-            else r = 0.0;
-            if (o.items[i].cat == "FOOD") r = 0;
-            else if (o.items[i].cat == "BOOK") r = r / 2;
-            double line = lineTotal(o.items[i]);
+        for (size_t i = 0; i < newOrder.items.size(); i++) {
+            double taxRate;
+            if (newOrder.countryName == "US") taxRate = 0.07;
+            else if (newOrder.countryName == "CA") taxRate = 0.12;
+            else if (newOrder.countryName == "UK") taxRate = 0.20;
+            else taxRate = 0.0;
+            if (newOrder.items[i].product == "FOOD") taxRate = 0;
+            else if (newOrder.items[i].product == "BOOK") taxRate = taxRate / 2;
+            double line = lineTotal(newOrder.items[i]);
             double share = 0;
-            if (t > 0) share = (d + customer) * line / t;
-            tax = tax + (line - share) * r;
+            if (taxRate > 0) share = (discount + customer) * line / total;
+            tax = tax + (line - share) * taxRate;
         }
  
-        double sub2 = t - d - customer;
-        double ship = calcShip(o.countryName, w, o.expressShipping, o.couponType, o.customerType, sub2);
+        double sub2 = total - discount - customer;
+        double ship = calcShip(newOrder.countryName, weight, newOrder.expressShipping, newOrder.couponType, newOrder.customerType, sub2);
         double grand = sub2 + tax + ship;
  
         // ---- print the invoice ----
         cout << fixed << setprecision(2);
         cout << "========================================" << endl;
-        cout << "INVOICE for " << o.customerName;
-        if (o.customerType   == 0) cout << " (REGULAR)" << endl;
-        else if (o.customerType == 1) cout << " (PREMIUM)" << endl;
-        else if (o.customerType == 2) cout << " (VIP)" << endl;
-        cout << "Ship to: " << o.countryName << (o.expressShipping ? " [EXPRESS]" : "") << endl;
+        cout << "INVOICE for " << newOrder.customerName;
+        if (newOrder.customerType   == 0) cout << " (REGULAR)" << endl;
+        else if (newOrder.customerType == 1) cout << " (PREMIUM)" << endl;
+        else if (newOrder.customerType == 2) cout << " (VIP)" << endl;
+        cout << "Ship to: " << newOrder.countryName << (newOrder.expressShipping ? " [EXPRESS]" : "") << endl;
         cout << "----------------------------------------" << endl;
-        for (size_t i = 0; i < o.items.size(); i++) {
-            cout << left << setw(14) << o.items[i].name
-                 << right << setw(3) << o.items[i].qty << " x "
-                 << setw(8) << o.items[i].price << " = "
-                 << setw(9) << lineTotal(o.items[i]) << endl;
+        for (size_t i = 0; i < newOrder.items.size(); i++) {
+            cout << left << setw(14) << newOrder.items[i].name
+                 << right << setw(3) << newOrder.items[i].quanity << " x "
+                 << setw(8) << newOrder.items[i].price << " = "
+                 << setw(9) << lineTotal(newOrder.items[i]) << endl;
         }
         cout << "----------------------------------------" << endl;
-        cout << left << setw(30) << "Subtotal:" << right << setw(10) << t << endl;
-        if (d > 0) {
+        cout << left << setw(30) << "Subtotal:" << right << setw(10) << total << endl;
+        if (discount > 0) {
             cout << left << setw(30) << "Customer discount:"
-                 << right << setw(10) << -d << endl;
+                 << right << setw(10) << -discount << endl;
         }
         if (customer > 0) {
-            cout << left << setw(30) << "Coupon (" + o.couponType + "):"
+            cout << left << setw(30) << "Coupon (" + newOrder.couponType + "):"
                  << right << setw(10) << -customer << endl;
         }
         cout << left << setw(30) << "Tax:" << right << setw(10) << tax << endl;
