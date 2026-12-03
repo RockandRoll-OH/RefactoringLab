@@ -13,6 +13,33 @@
 #include <vector>
  
 using namespace std;
+
+namespace Rules {
+    constexpr double PREMIUM_DISCOUNT_RATE = 0.05;
+    constexpr double PREMIUM_BONUS_DISCOUNT_RATE = 0.02;
+    constexpr double VIP_DISCOUNT_RATE = 0.10;
+    constexpr double VIP_BONUS_DISCOUNT_RATE = 0.05;
+    constexpr double BONUS_DISCOUNT_THRESHOLD = 200.0;
+
+    constexpr double SAVE10_MIN_SUBTOTAL = 50.0;
+    constexpr double SAVE10_DISCOUNT = 10.0;
+    constexpr double SAVE20_MIN_SUBTOTAL = 150.0;
+    constexpr double SAVE20_DISCOUNT = 20.0;
+
+    constexpr double US_TAX_RATE = 0.07;
+    constexpr double CA_TAX_RATE = 0.12;
+    constexpr double UK_TAX_RATE = 0.20;
+    constexpr double DEFAULT_TAX_RATE = 0.0;
+
+    constexpr double US_SHIPPING_BASE = 5.0;
+    constexpr double CA_SHIPPING_BASE = 8.0;
+    constexpr double UK_SHIPPING_BASE = 12.0;
+    constexpr double OTHER_SHIPPING_BASE = 20.0;
+    constexpr double FREE_SHIPPING_WEIGHT_LIMIT = 5.0;
+    constexpr double OVERWEIGHT_SURCHARGE_PER_KG = 1.5;
+    constexpr double EXPRESS_SHIPPING_MULTIPLIER = 1.8;
+    constexpr double FREE_SHIPPING_AMOUNT_THRESHOLD = 100.0;
+}
  
 // ----------------------------------------------------------------------
 //  Data classes
@@ -21,7 +48,7 @@ struct Item {
     string name;
     string product;      // "BOOK", "FOOD", "ELEC", "CLOTH"
     double price;    // price of ONE unit
-    int quanity;
+    int quantity;
     double weight;        // weight in kg of ONE unit
 };
  
@@ -42,12 +69,12 @@ public:
         couponType = coupon;
     }
  
-    void addItem(string name, string product, double price, int quanity, double weight) {
+    void addItem(string name, string product, double price, int quantity, double weight) {
         Item it;
         it.name = name;
         it.product = product;
         it.price = price;
-        it.quanity = quanity;
+        it.quantity = quantity;
         it.weight = weight;
         items.push_back(it);
     }
@@ -59,26 +86,34 @@ public:
 class OrderProcessor {
 public:
     double lineTotal(const Item& it) {
-        return it.price * it.quanity;
+        return it.price * it.quantity;
     }
  
     double lineWeight(const Item& it) {
-        return it.weight * it.quanity;
+        return it.weight * it.quantity;
     }
  
     // Shipping cost of an order.
     double calcShip(string country, double weight, bool express,
                     string coupon, int ctype, double amount) {
         double shipCost;
-        if (coupon == "FREESHIP" || ctype == 2 || (!express && amount >= 100)) {
+        double usShipCost = Rules::US_SHIPPING_BASE;
+        double caShipCost = Rules::CA_SHIPPING_BASE;
+        double ukShipCost = Rules::UK_SHIPPING_BASE;
+        double otherShipCost = Rules::OTHER_SHIPPING_BASE;
+        double weightLimit = Rules::FREE_SHIPPING_WEIGHT_LIMIT;
+        double weightSurcharge = Rules::OVERWEIGHT_SURCHARGE_PER_KG;
+        double expressSurcharge = Rules::EXPRESS_SHIPPING_MULTIPLIER;
+        if (coupon == "FREESHIP" || ctype == 2 || (!express && amount >= Rules::FREE_SHIPPING_AMOUNT_THRESHOLD)) {
             shipCost = 0;
         } else {
-            if (country == "US") shipCost = 5.0;
-            else if (country == "CA") shipCost = 8.0;
-            else if (country == "UK") shipCost = 12.0;
-            else shipCost = 20.0;
-            if (weight > 5) shipCost = shipCost + (weight - 5) * 1.5;
-            if (express) shipCost = shipCost * 1.8;
+            if (country == "US") shipCost = usShipCost;
+            else if (country == "CA") shipCost = caShipCost;
+            else if (country == "UK") shipCost = ukShipCost;
+            else shipCost = otherShipCost;
+
+            if (weight > weightLimit) shipCost = shipCost + (weight - weightLimit) * weightSurcharge;
+            if (express) shipCost = shipCost * expressSurcharge;
         }
         return shipCost;
     }
@@ -95,32 +130,34 @@ public:
  
         // customer discount
         double discount = 0;
+        double discountRate1 = Rules::PREMIUM_DISCOUNT_RATE;
+        double discountRate2 = Rules::VIP_DISCOUNT_RATE;
         if (newOrder.customerType == 0) {
             discount = 0;
         } else if (newOrder.customerType == 1) {
-            discount = total * 0.05;
-            if (total > 200) discount = discount + total * 0.02;
+            discount = total * discountRate1;
+            if (total > Rules::BONUS_DISCOUNT_THRESHOLD) discount = discount + total * Rules::PREMIUM_BONUS_DISCOUNT_RATE;
         } else if (newOrder.customerType == 2) {
-            discount = total * 0.10;
-            if (total > 200) discount = discount + total * 0.05;
+            discount = total * discountRate2;
+            if (total > Rules::BONUS_DISCOUNT_THRESHOLD) discount = discount + total * Rules::VIP_BONUS_DISCOUNT_RATE;
         }
  
         // coupon discount
         double customer = 0;
-        if (newOrder.couponType == "SAVE10" && total >= 50) {
-            customer = 10;
-        } else if (newOrder.couponType == "SAVE20" && total >= 150) {
-            customer = 20;
+        if (newOrder.couponType == "SAVE10" && total >= Rules::SAVE10_MIN_SUBTOTAL) {
+            customer = Rules::SAVE10_DISCOUNT;
+        } else if (newOrder.couponType == "SAVE20" && total >= Rules::SAVE20_MIN_SUBTOTAL) {
+            customer = Rules::SAVE20_DISCOUNT;
         }
  
         // taxes (the discounts are shared among the lines proportionally)
         double tax = 0;
         for (size_t i = 0; i < newOrder.items.size(); i++) {
             double taxRate;
-            if (newOrder.countryName == "US") taxRate = 0.07;
-            else if (newOrder.countryName == "CA") taxRate = 0.12;
-            else if (newOrder.countryName == "UK") taxRate = 0.20;
-            else taxRate = 0.0;
+            if (newOrder.countryName == "US") taxRate = Rules::US_TAX_RATE;
+            else if (newOrder.countryName == "CA") taxRate = Rules::CA_TAX_RATE;
+            else if (newOrder.countryName == "UK") taxRate = Rules::UK_TAX_RATE;
+            else taxRate = Rules::DEFAULT_TAX_RATE;
             if (newOrder.items[i].product == "FOOD") taxRate = 0;
             else if (newOrder.items[i].product == "BOOK") taxRate = taxRate / 2;
             double line = lineTotal(newOrder.items[i]);
@@ -144,7 +181,7 @@ public:
         cout << "----------------------------------------" << endl;
         for (size_t i = 0; i < newOrder.items.size(); i++) {
             cout << left << setw(14) << newOrder.items[i].name
-                 << right << setw(3) << newOrder.items[i].quanity << " x "
+                 << right << setw(3) << newOrder.items[i].quantity << " x "
                  << setw(8) << newOrder.items[i].price << " = "
                  << setw(9) << lineTotal(newOrder.items[i]) << endl;
         }
