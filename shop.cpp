@@ -92,6 +92,21 @@ public:
     double lineWeight(const Item& it) {
         return it.weight * it.quantity;
     }
+    double calcSubtotal(const Order& newOrder) {
+        double total = 0;
+        for (size_t i = 0; i < newOrder.items.size(); i++) {
+            total = total + lineTotal(newOrder.items[i]);
+        }
+        return total;
+    }
+
+    double calcTotalWeight(const Order& newOrder) {
+        double weight = 0;
+        for (size_t i = 0; i < newOrder.items.size(); i++) {
+            weight = weight + lineWeight(newOrder.items[i]);
+        }
+        return weight;
+    }
  
     // Shipping cost of an order.
     double calcShip(string country, double weight, bool express,
@@ -122,22 +137,17 @@ public:
     // returns the grand total.
 
     
-        double processOrder(Order& newOrder) {
-        double total = 0;
-        double weight = 0;
-        for (size_t i = 0; i < newOrder.items.size(); i++) {
-            total = total + lineTotal(newOrder.items[i]);
-            weight = weight + lineWeight(newOrder.items[i]);
-        }
-
-        double discount = calcCustomerDiscount(newOrder.customerType, total);
-        double customer = calcCouponDiscount(newOrder.couponType, total);
-        double tax = calcTax(newOrder, total, discount, customer);
-        double sub2 = total - discount - customer;
-        double ship = calcShip(newOrder.countryName, weight, newOrder.expressShipping,
+    // Processes an order: computes all amounts, prints the invoice and
+    // returns the grand total.
+    double processOrder(Order& newOrder) {
+        double discount = calcCustomerDiscount(newOrder.customerType, calcSubtotal(newOrder));
+        double customer = calcCouponDiscount(newOrder);
+        double tax = calcTax(newOrder, calcSubtotal(newOrder), discount, customer);
+        double sub2 = calcSubtotal(newOrder) - discount - customer;
+        double ship = calcShip(newOrder.countryName, calcTotalWeight(newOrder), newOrder.expressShipping,
                                newOrder.couponType, newOrder.customerType, sub2);
         double grand = sub2 + tax + ship;
-        printInvoice(newOrder, total, discount, customer, tax, ship, grand);
+        printInvoice(newOrder, calcSubtotal(newOrder), discount, customer, tax, ship, grand);
         return grand;
     }
 
@@ -162,11 +172,12 @@ public:
         return discount;
     }
 
-    double calcCouponDiscount(const string& couponType, double total) {
+    double calcCouponDiscount(const Order& newOrder) {
+        double subtotal = calcSubtotal(newOrder);
         double customer = 0;
-        if (couponType == "SAVE10" && total >= Rules::SAVE10_MIN_SUBTOTAL) {
+        if (newOrder.couponType == "SAVE10" && subtotal >= Rules::SAVE10_MIN_SUBTOTAL) {
             customer = Rules::SAVE10_DISCOUNT;
-        } else if (couponType == "SAVE20" && total >= Rules::SAVE20_MIN_SUBTOTAL) {
+        } else if (newOrder.couponType == "SAVE20" && subtotal >= Rules::SAVE20_MIN_SUBTOTAL) {
             customer = Rules::SAVE20_DISCOUNT;
         }
         return customer;
