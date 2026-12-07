@@ -50,6 +50,20 @@ struct Item {
     double price;    // price of ONE unit
     int quantity;
     double weight;        // weight in kg of ONE unit
+
+    double total() const {
+        return price * quantity;
+    }
+
+    double totalWeight() const {
+        return weight * quantity;
+    }
+
+    double taxFactor() const {
+        if (product == "FOOD") return 0.0;
+        if (product == "BOOK") return 0.5;
+        return 1.0;
+    }
 };
  
 class Order {
@@ -78,76 +92,69 @@ public:
         it.weight = weight;
         items.push_back(it);
     }
+
+    double subtotal() const {
+        double total = 0;
+        for (const Item& item : items) {
+            total = total + item.total();
+        }
+        return total;
+    }
+
+    double totalWeight() const {
+        double weight = 0;
+        for (const Item& item : items) {
+            weight = weight + item.totalWeight();
+        }
+        return weight;
+    }
 };
  
 // ----------------------------------------------------------------------
 //  Business logic
 // ----------------------------------------------------------------------
+struct ShippingRequest {
+    string country;
+    double weight;
+    bool express;
+    string coupon;
+    int customerType;
+    double amount;
+};
+
 class OrderProcessor {
 public:
-    double lineTotal(const Item& it) {
-        return it.price * it.quantity;
-    }
- 
-    double lineWeight(const Item& it) {
-        return it.weight * it.quantity;
-    }
-    double calcSubtotal(const Order& newOrder) {
-        double total = 0;
-        for (size_t i = 0; i < newOrder.items.size(); i++) {
-            total = total + lineTotal(newOrder.items[i]);
-        }
-        return total;
-    }
-
-    double calcTotalWeight(const Order& newOrder) {
-        double weight = 0;
-        for (size_t i = 0; i < newOrder.items.size(); i++) {
-            weight = weight + lineWeight(newOrder.items[i]);
-        }
-        return weight;
-    }
- 
     // Shipping cost of an order.
-    double calcShip(string country, double weight, bool express,
-                    string coupon, int ctype, double amount) {
+    double calcShip(const ShippingRequest& request) {
         double shipCost;
-        double usShipCost = Rules::US_SHIPPING_BASE;
-        double caShipCost = Rules::CA_SHIPPING_BASE;
-        double ukShipCost = Rules::UK_SHIPPING_BASE;
-        double otherShipCost = Rules::OTHER_SHIPPING_BASE;
         double weightLimit = Rules::FREE_SHIPPING_WEIGHT_LIMIT;
         double weightSurcharge = Rules::OVERWEIGHT_SURCHARGE_PER_KG;
         double expressSurcharge = Rules::EXPRESS_SHIPPING_MULTIPLIER;
-        if (coupon == "FREESHIP" || ctype == 2 || (!express && amount >= Rules::FREE_SHIPPING_AMOUNT_THRESHOLD)) {
+        if (qualifiesForFreeShipping(request)) {
             shipCost = 0;
         } else {
-            if (country == "US") shipCost = usShipCost;
-            else if (country == "CA") shipCost = caShipCost;
-            else if (country == "UK") shipCost = ukShipCost;
-            else shipCost = otherShipCost;
+            shipCost = baseShippingFor(request.country);
 
-            if (weight > weightLimit) shipCost = shipCost + (weight - weightLimit) * weightSurcharge;
-            if (express) shipCost = shipCost * expressSurcharge;
+            if (request.weight > weightLimit) {
+                shipCost = shipCost + (request.weight - weightLimit) * weightSurcharge;
+            }
+            if (request.express) shipCost = shipCost * expressSurcharge;
         }
         return shipCost;
     }
  
     // Processes an order: computes all amounts, prints the invoice and
     // returns the grand total.
-
-    
-    // Processes an order: computes all amounts, prints the invoice and
-    // returns the grand total.
     double processOrder(Order& newOrder) {
-        double discount = calcCustomerDiscount(newOrder.customerType, calcSubtotal(newOrder));
+        double discount = calcCustomerDiscount(newOrder.customerType, newOrder.subtotal());
         double customer = calcCouponDiscount(newOrder);
-        double tax = calcTax(newOrder, calcSubtotal(newOrder), discount, customer);
-        double sub2 = calcSubtotal(newOrder) - discount - customer;
-        double ship = calcShip(newOrder.countryName, calcTotalWeight(newOrder), newOrder.expressShipping,
-                               newOrder.couponType, newOrder.customerType, sub2);
+        double tax = calcTax(newOrder, newOrder.subtotal(), discount, customer);
+        double sub2 = newOrder.subtotal() - discount - customer;
+        ShippingRequest request{newOrder.countryName, newOrder.totalWeight(), newOrder.expressShipping,
+                                newOrder.couponType, newOrder.customerType, sub2};
+        double ship = calcShip(request);
         double grand = sub2 + tax + ship;
-        printInvoice(newOrder, calcSubtotal(newOrder), discount, customer, tax, ship, grand);
+        printInvoice(newOrder, newOrder.subtotal(), discount, customer, tax, ship, grand);
         return grand;
     }
 
@@ -173,7 +180,7 @@ public:
     }
 
     double calcCouponDiscount(const Order& newOrder) {
-        double subtotal = calcSubtotal(newOrder);
+        double subtotal = newOrder.subtotal();
         double customer = 0;
         if (newOrder.couponType == "SAVE10" && subtotal >= Rules::SAVE10_MIN_SUBTOTAL) {
             customer = Rules::SAVE10_DISCOUNT;
@@ -187,16 +194,9 @@ public:
         // Share the discounts proportionally across the order lines.
         double tax = 0;
         for (size_t i = 0; i < newOrder.items.size(); i++) {
-            double taxRate;
-            if (newOrder.countryName == "US") taxRate = Rules::US_TAX_RATE;
-            else if (newOrder.countryName == "CA") taxRate = Rules::CA_TAX_RATE;
-            else if (newOrder.countryName == "UK") taxRate = Rules::UK_TAX_RATE;
-            else taxRate = Rules::DEFAULT_TAX_RATE;
+            double taxRate = taxRateFor(newOrder.countryName) * newOrder.items[i].taxFactor();
 
-            if (newOrder.items[i].product == "FOOD") taxRate = 0;
-            else if (newOrder.items[i].product == "BOOK") taxRate = taxRate / 2;
-
-            double line = lineTotal(newOrder.items[i]);
+            double line = newOrder.items[i].total();
             double share = 0;
             if (taxRate > 0) share = (discount + customer) * line / total;
             tax = tax + (line - share) * taxRate;
@@ -221,7 +221,7 @@ public:
             cout << left << setw(14) << newOrder.items[i].name
                  << right << setw(3) << newOrder.items[i].quantity << " x "
                  << setw(8) << newOrder.items[i].price << " = "
-                 << setw(9) << lineTotal(newOrder.items[i]) << endl;
+                 << setw(9) << newOrder.items[i].total() << endl;
         }
 
         cout << "----------------------------------------" << endl;
@@ -240,6 +240,26 @@ public:
 
     void printAmountLine(const string& label, double amount) {
         cout << left << setw(30) << label << right << setw(10) << amount << endl;
+    }
+
+private:
+    bool qualifiesForFreeShipping(const ShippingRequest& request) {
+        return request.coupon == "FREESHIP" || request.customerType == 2 ||
+               (!request.express && request.amount >= Rules::FREE_SHIPPING_AMOUNT_THRESHOLD);
+    }
+
+    double baseShippingFor(const string& country) {
+        if (country == "US") return Rules::US_SHIPPING_BASE;
+        if (country == "CA") return Rules::CA_SHIPPING_BASE;
+        if (country == "UK") return Rules::UK_SHIPPING_BASE;
+        return Rules::OTHER_SHIPPING_BASE;
+    }
+
+    double taxRateFor(const string& country) {
+        if (country == "US") return Rules::US_TAX_RATE;
+        if (country == "CA") return Rules::CA_TAX_RATE;
+        if (country == "UK") return Rules::UK_TAX_RATE;
+        return Rules::DEFAULT_TAX_RATE;
     }
 };
  
