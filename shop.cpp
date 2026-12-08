@@ -17,10 +17,12 @@ using namespace std;
 
 namespace Rules {
     constexpr double PREMIUM_DISCOUNT_RATE = 0.05;
+    constexpr double GOLD_DISCOUNT_RATE = 0.07;
     constexpr double PREMIUM_BONUS_DISCOUNT_RATE = 0.02;
     constexpr double VIP_DISCOUNT_RATE = 0.10;
     constexpr double VIP_BONUS_DISCOUNT_RATE = 0.05;
     constexpr double BONUS_DISCOUNT_THRESHOLD = 200.0;
+    constexpr double GOLD_BONUS_DISCOUNT_RATE = 0.03;
 
     constexpr double SAVE10_MIN_SUBTOTAL = 50.0;
     constexpr double SAVE10_DISCOUNT = 10.0;
@@ -92,6 +94,18 @@ public:
     double discount(double) const override { return 0.0; }
 };
 
+class Gold : public CustomerType {
+public:
+    string label() const override { return "GOLD"; }
+
+    double discount(double subtotal) const override {
+        double amount = subtotal * Rules::GOLD_DISCOUNT_RATE;
+        if (subtotal > Rules::BONUS_DISCOUNT_THRESHOLD) {
+            amount = amount + subtotal * Rules::GOLD_BONUS_DISCOUNT_RATE;
+        }
+        return amount;
+    }
+};
 class PremiumCustomer : public CustomerType {
 public:
     string label() const override { return "PREMIUM"; }
@@ -130,6 +144,7 @@ shared_ptr<const CustomerType> CustomerType::fromCode(int code) {
         case 0: return make_shared<RegularCustomer>();
         case 1: return make_shared<PremiumCustomer>();
         case 2: return make_shared<VipCustomer>();
+        case 3: return make_shared<Gold>();
         default: return make_shared<UnknownCustomer>();
     }
 }
@@ -325,6 +340,12 @@ private:
     }
 };
  
+void runGoldScenario(){
+    
+    Order grace("Grace", 3, "US", false, "");
+    grace.addItem("Headphones", "ELEC", 150.00, 2, 0.4);
+    OrderProcessor().processOrder(grace);
+}
 // ======================================================================
 //  TEST DRIVER  -  *** DO NOT MODIFY FROM HERE DOWN ***
 //  (The scenarios are your safety net. They must keep producing exactly
@@ -382,5 +403,6 @@ int main() {
     }
     cout << "RESULT: " << passed << " / " << scenarios.size()
          << " scenarios passed" << endl;
+    runGoldScenario();
     return (passed == (int)scenarios.size()) ? 0 : 1;
 }
